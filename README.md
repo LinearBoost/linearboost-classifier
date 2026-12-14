@@ -1,11 +1,11 @@
 # LinearBoost and SEFRBoost Classifiers
 
-![Latest Release](https://img.shields.io/badge/release-v0.2.0-green)
+![Latest Release](https://img.shields.io/badge/release-v0.3.0-green)
 [![PyPI Version](https://img.shields.io/pypi/v/linearboost)](https://pypi.org/project/linearboost/)
 ![Python Versions](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![PyPI Downloads](https://static.pepy.tech/badge/linearboost)](https://pepy.tech/projects/linearboost)
 
-**Current release: v0.2.0.** This version adds **SEFRBoost**—gradient boosting with linear SEFR splits at tree nodes—via `SEFRBoostClassifier` and `SEFRBoostRegressor` (`from linearboost import …` or `linearboost.sefr_boost`). It is pronounced /sɛfr-buːst/. **LinearBoost security issues have been updated** in this release; upgrade from earlier versions to stay patched.
+**Current release: v0.3.0.** This version changes LinearBoost's defaults to gradient boosting with quantile scaling and a learning rate of 0.1, which changes the predictions of models trained with default settings, and fixes the RFF and Nyström kernel approximations (details below). Version 0.2.0 added **SEFRBoost**—gradient boosting with linear SEFR splits at tree nodes—via `SEFRBoostClassifier` and `SEFRBoostRegressor` (`from linearboost import …` or `linearboost.sefr_boost`). It is pronounced /sɛfr-buːst/. **LinearBoost security issues were fixed** in v0.2.0; upgrade from earlier versions to stay patched.
 
 ## 🧪 Quickstart demos
 
@@ -28,7 +28,7 @@ LinearBoost is a boosting classifier built on the linear classifier SEFR: it tra
 
 ---
 
-## 🚀 Unreleased (planned for 0.3.0)
+## 🚀 New in Version 0.3.0
 
 ### New defaults
 
@@ -38,7 +38,7 @@ LinearBoost is a boosting classifier built on the linear classifier SEFR: it tra
 | `scaler` | `'minmax'` | `'quantile-uniform'` |
 | `learning_rate` | `1.0` | `0.1` |
 
-With the linear kernel, the old default (`boosting_type='adaboost'` with `algorithm='SAMME.R'`) adds up linear SEFR scores, so the whole ensemble is one linear classifier. It was also less accurate than a single SEFR model. In the [benchmark](benchmarks/README.md) on 53 PMLB datasets, the new defaults are 9.3 points more accurate (49 wins, 2 ties, 2 losses). The gain is 13.9 points on the 12 datasets that were not used to choose them. To keep the 0.2 behaviour:
+With the linear kernel, the old default (`boosting_type='adaboost'` with `algorithm='SAMME.R'`) adds up linear SEFR scores, so the whole ensemble is one linear classifier. It was also less accurate than a single SEFR model. In the [benchmark](https://github.com/LinearBoost/linearboost-classifier/blob/main/benchmarks/README.md) on 53 PMLB datasets, the new defaults are 9.3 points more accurate (49 wins, 2 ties, 2 losses). The gain is 13.9 points on the 12 datasets that were not used to choose them. To keep the 0.2 behaviour:
 
 ```python
 LinearBoostClassifier(boosting_type="adaboost", scaler="minmax", learning_rate=1.0)
@@ -53,7 +53,7 @@ LinearBoostClassifier(boosting_type="adaboost", scaler="minmax", learning_rate=1
 
 ### Benchmark
 
-[`benchmarks/`](benchmarks/README.md) compares LinearBoost with SEFR, logistic regression, random forest, HistGradientBoosting, XGBoost and LightGBM at default settings, on the same cross-validation splits.
+[`benchmarks/`](https://github.com/LinearBoost/linearboost-classifier/blob/main/benchmarks/README.md) compares LinearBoost with SEFR, logistic regression, random forest, HistGradientBoosting, XGBoost and LightGBM at default settings, on the same cross-validation splits.
 
 ---
 
