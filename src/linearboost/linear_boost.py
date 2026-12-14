@@ -36,22 +36,30 @@ from sklearn.preprocessing import (
 from sklearn.utils import compute_sample_weight
 from sklearn.utils._param_validation import Interval, StrOptions
 from sklearn.utils.multiclass import check_classification_targets, type_of_target
-from sklearn.utils.validation import check_is_fitted
+from sklearn.utils.validation import _num_samples, check_is_fitted
 from sklearn.kernel_approximation import RBFSampler, Nystroem
 from sklearn.metrics import f1_score, roc_auc_score
 
-from ._utils import SKLEARN_V1_6_OR_LATER, check_X_y, validate_data
+from ._utils import (
+    SKLEARN_V1_6_OR_LATER,
+    _check_feature_names,
+    _check_n_features,
+    check_X_y,
+    validate_data,
+)
 from .sefr import SEFR
 
 __all__ = ["LinearBoostClassifier"]
 
 _scalers = {
     "minmax": MinMaxScaler(feature_range=(0, 1)),
+    # random_state fixes the row subsample QuantileTransformer takes on large
+    # inputs, so that fitting twice on the same data gives the same model.
     "quantile-uniform": QuantileTransformer(
-        output_distribution="uniform", ignore_implicit_zeros=True
+        output_distribution="uniform", random_state=0
     ),
     "quantile-normal": QuantileTransformer(
-        output_distribution="normal", ignore_implicit_zeros=True
+        output_distribution="normal", random_state=0
     ),
     "normalizer-l1": Normalizer(norm="l1"),
     "normalizer-l2": Normalizer(norm="l2"),
@@ -272,21 +280,29 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         In case of perfect fit, the learning procedure is stopped early.
         Values must be in the range `[1, inf)`, preferably `[10, 200]`.
 
-    learning_rate : float, default=1.0
+    learning_rate : float, default=0.1
         Weight applied to each SEFR classifier at each boosting iteration. A higher
         learning rate increases the contribution of each SEFR classifier. There is
         a trade-off between the `learning_rate` and `n_estimators` parameters.
         Values must be in the range `(0.0, inf)`, preferably `(0.0, 1.0)`.
 
-    algorithm : {'SAMME', 'SAMME.R'}, default='SAMME'
+        .. versionchanged:: 0.3.0
+           The default changed from 1.0 to 0.1.
+
+    algorithm : {'SAMME', 'SAMME.R'}, default='SAMME.R'
+        Only used when ``boosting_type='adaboost'``.
         If 'SAMME' then use the SAMME discrete boosting algorithm.
         If 'SAMME.R' then use the SAMME.R real boosting algorithm
         (implemented from scikit-learn = 1.5).
         The SAMME.R algorithm typically converges faster than SAMME,
         achieving a lower test error with fewer boosting iterations.
+        With ``kernel='linear'``, each SAMME.R round adds a linear function of
+        the scaled features, so the whole ensemble is a linear classifier.
 
-    scaler : str, default='minmax'
-        Specifies the scaler to apply to the data. Options include:
+    scaler : str, default='quantile-uniform'
+        Specifies the scaler to apply to the data. The output of every option
+        other than 'minmax' is min-max scaled to [0, 1] afterwards, because SEFR
+        expects non-negative features. Options include:
 
         - 'minmax': Applies MinMaxScaler.
         - 'quantile-uniform': Uses QuantileTransformer with `output_distribution='uniform'`.
@@ -298,6 +314,9 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         - 'power': Applies PowerTransformer with `method='yeo-johnson'`.
         - 'maxabs': Uses MaxAbsScaler.
         - 'robust': Applies RobustScaler.
+
+        .. versionchanged:: 0.3.0
+           The default changed from 'minmax' to 'quantile-uniform'.
 
     kernel : {'linear', 'poly', 'rbf', 'sigmoid'} or callable, default='linear'
         Specifies the kernel type to be used in the algorithm.
@@ -312,6 +331,14 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         - 'nystrom': Use Nyström approximation (Nystroem). Can be used with
           'rbf', 'poly', or 'sigmoid' kernels.
         - None: Use exact kernel with full Gram matrix (O(n^2) memory).
+
+        The approximate feature map can produce negative values, so its output
+        is min-max scaled to [0, 1] before it reaches SEFR.
+
+        .. versionchanged:: 0.3.0
+           The feature map output is now min-max scaled. Before, the signed
+           features made SEFR flip the sign of many weights, and ``'rff'``
+           often predicted the wrong class even on the training data.
 
     n_components : int, default=256
         Dimensionality of the kernel feature map when using kernel approximation.
@@ -396,7 +423,7 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         Values must be in the range `(0, 1]`. Typical values are in the range
         `[0.8, 1.0]` for moderate regularization or `1.0` for no regularization.
 
-    boosting_type : {'adaboost', 'gradient'}, default='adaboost'
+    boosting_type : {'adaboost', 'gradient'}, default='gradient'
         The type of boosting algorithm to use:
 
         - 'adaboost': Use the AdaBoost algorithm (SAMME or SAMME.R) which
@@ -412,6 +439,11 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         - Each estimator predicts pseudo-residuals instead of class labels
         - The ensemble prediction is the sum of estimator predictions
         - Better suited for XOR-like and highly non-linear patterns
+
+        .. versionchanged:: 0.3.0
+           The default changed from 'adaboost' to 'gradient'. To get the
+           0.2 behaviour, pass ``boosting_type='adaboost', scaler='minmax',
+           learning_rate=1.0``.
 
     Attributes
     ----------
@@ -454,6 +486,11 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
     scaler_ : transformer
         The scaler instance used to transform the data.
 
+    kernel_approx_ : Pipeline or None
+        The fitted approximate feature map (RBFSampler or Nystroem followed by
+        MinMaxScaler). None unless ``kernel_approx`` is set and ``kernel`` is
+        not 'linear'.
+
     X_fit_ : ndarray of shape (n_samples, n_features)
         The training data after scaling, stored when kernel != 'linear'
         for prediction purposes.
@@ -483,8 +520,8 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
     >>> clf.predict(X[:2, :])
     array([0, 0])
     >>> clf.predict_proba(X[:2, :])
-    array([[0.88079708, 0.11920292],
-           [0.88079708, 0.11920292]])
+    array([[0.99557553, 0.00442447],
+           [0.9717898 , 0.0282102 ]])
     >>> clf.score(X, y)
     0.97...
     """
@@ -520,9 +557,9 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         self,
         n_estimators=200,
         *,
-        learning_rate=1.0,
+        learning_rate=0.1,
         algorithm="SAMME.R",
-        scaler="minmax",
+        scaler="quantile-uniform",
         class_weight=None,
         loss_function=None,
         kernel="linear",
@@ -537,7 +574,7 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         tol=1e-4,
         subsample=1.0,
         shrinkage=1.0,
-        boosting_type="adaboost",
+        boosting_type="gradient",
     ):
         self.algorithm = algorithm
         self.scaler = scaler
@@ -698,6 +735,12 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         self : object
             Fitted estimator.
         """
+        # The AdaBoost path gets these checks from AdaBoostClassifier.fit, but
+        # the gradient path never calls it, so run them here for both paths.
+        self._validate_params()
+        _check_feature_names(self, X, reset=True)
+        _check_n_features(self, X, reset=True)
+
         if self.algorithm not in {"SAMME", "SAMME.R"}:
             raise ValueError("algorithm must be 'SAMME' or 'SAMME.R'")
 
@@ -708,9 +751,15 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
         if self.scaler == "minmax":
             self.scaler_ = clone(_scalers["minmax"])
         else:
-            self.scaler_ = make_pipeline(
-                clone(_scalers[self.scaler]), clone(_scalers["minmax"])
-            )
+            scaler = clone(_scalers[self.scaler])
+            if isinstance(scaler, QuantileTransformer):
+                # QuantileTransformer makes this same cap itself, but warns on
+                # every fit with fewer rows than quantiles.
+                n_samples = _num_samples(X)
+                scaler.set_params(
+                    n_quantiles=max(1, min(scaler.n_quantiles, n_samples))
+                )
+            self.scaler_ = make_pipeline(scaler, clone(_scalers["minmax"]))
         X_transformed = self.scaler_.fit_transform(X)
         y = np.asarray(y)
 
@@ -775,6 +824,12 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
                     "Valid options are 'rff', 'nystrom', or None."
                 )
 
+            # The feature maps are signed (RFF features are cosines), but SEFR
+            # divides by the sum of the class means and needs non-negative
+            # features, so scale the mapped features to [0, 1].
+            self.kernel_approx_ = make_pipeline(
+                self.kernel_approx_, clone(_scalers["minmax"])
+            )
             training_data = self.kernel_approx_.fit_transform(X_transformed)
 
         else:
