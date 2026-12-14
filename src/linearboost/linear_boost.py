@@ -13,15 +13,11 @@
 
 from __future__ import annotations
 
-import sys
 import warnings
 from abc import abstractmethod
 from numbers import Integral, Real
 
-if sys.version_info >= (3, 11):
-    from typing import Self  # pragma: no cover
-else:
-    from typing_extensions import Self
+from typing import Self
 
 import numpy as np
 from sklearn.base import clone
