@@ -26,11 +26,32 @@ def test_init_default_parameters():
     """Test LinearBoostClassifier initialization with default parameters."""
     clf = LinearBoostClassifier()
     assert clf.n_estimators == 200
-    assert clf.learning_rate == 1.0
+    assert clf.learning_rate == 0.1
     assert clf.algorithm == "SAMME.R"
-    assert clf.scaler == "minmax"
+    assert clf.scaler == "quantile-uniform"
+    assert clf.boosting_type == "gradient"
+    assert clf.kernel == "linear"
     assert clf.class_weight is None
     assert clf.loss_function is None
+
+
+def test_docstring_defaults_match_signature():
+    """Every 'default=' in the class docstring matches the __init__ default."""
+    import ast
+    import inspect
+    import re
+
+    doc = LinearBoostClassifier.__doc__
+    params = inspect.signature(LinearBoostClassifier.__init__).parameters
+    checked = 0
+    for name, param in params.items():
+        if name == "self":
+            continue
+        match = re.search(rf"^\s*{name} : .*default=(.+)$", doc, re.MULTILINE)
+        assert match, f"parameter {name!r} is not documented with a default"
+        assert ast.literal_eval(match.group(1).strip()) == param.default, name
+        checked += 1
+    assert checked == len(params) - 1
 
 
 @pytest.mark.parametrize("n_estimators", [10, 50, 100, 200])
@@ -99,7 +120,9 @@ def test_fit_simple_data(algorithm, n_estimators):
     X = np.array([[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]])
     y = np.array([0, 0, 0, 1, 1, 1])
 
-    clf = LinearBoostClassifier(n_estimators=n_estimators, algorithm=algorithm)
+    clf = LinearBoostClassifier(
+        n_estimators=n_estimators, algorithm=algorithm, boosting_type="adaboost"
+    )
     clf.fit(X, y)
 
     # Check fitted attributes
@@ -291,7 +314,9 @@ def test_decision_function(algorithm):
         n_clusters_per_class=1,
     )
 
-    clf = LinearBoostClassifier(n_estimators=10, algorithm=algorithm)
+    clf = LinearBoostClassifier(
+        n_estimators=10, algorithm=algorithm, boosting_type="adaboost"
+    )
     clf.fit(X, y)
     decision = clf.decision_function(X)
 
@@ -457,20 +482,22 @@ def test_empty_data_error():
         clf.fit(X, y)
 
 
-def test_zero_n_estimators_error():
+@pytest.mark.parametrize("boosting_type", ["adaboost", "gradient"])
+def test_zero_n_estimators_error(boosting_type):
     """Test that zero n_estimators raises ValueError."""
     X = np.array([[1, 2], [3, 4]])
     y = np.array([0, 1])
     with pytest.raises(ValueError):
-        LinearBoostClassifier(n_estimators=0).fit(X, y)
+        LinearBoostClassifier(n_estimators=0, boosting_type=boosting_type).fit(X, y)
 
 
-def test_negative_learning_rate_error():
+@pytest.mark.parametrize("boosting_type", ["adaboost", "gradient"])
+def test_negative_learning_rate_error(boosting_type):
     """Test that negative learning rate raises ValueError."""
     X = np.array([[1, 2], [3, 4]])
     y = np.array([0, 1])
     with pytest.raises(ValueError):
-        LinearBoostClassifier(learning_rate=-0.1).fit(X, y)
+        LinearBoostClassifier(learning_rate=-0.1, boosting_type=boosting_type).fit(X, y)
 
 
 def test_same_algorithm_worse_than_random():
@@ -480,7 +507,9 @@ def test_same_algorithm_worse_than_random():
     X = np.array([[1, 2], [3, 4], [5, 6], [7, 8]])
     y = np.array([0, 1, 0, 1])
 
-    clf = LinearBoostClassifier(n_estimators=2, algorithm="SAMME")
+    clf = LinearBoostClassifier(
+        n_estimators=2, algorithm="SAMME", boosting_type="adaboost"
+    )
 
     # Mock the SEFR predict method to always return wrong predictions
     original_predict = clf.estimator.predict
@@ -518,12 +547,16 @@ def test_boosting_improves_performance(algorithm):
     )
 
     # Single estimator
-    clf_single = LinearBoostClassifier(n_estimators=1, algorithm=algorithm)
+    clf_single = LinearBoostClassifier(
+        n_estimators=1, algorithm=algorithm, boosting_type="adaboost"
+    )
     clf_single.fit(X_train, y_train)
     score_single = clf_single.score(X_test, y_test)
 
     # Multiple estimators
-    clf_multiple = LinearBoostClassifier(n_estimators=20, algorithm=algorithm)
+    clf_multiple = LinearBoostClassifier(
+        n_estimators=20, algorithm=algorithm, boosting_type="adaboost"
+    )
     clf_multiple.fit(X_train, y_train)
     score_multiple = clf_multiple.score(X_test, y_test)
 
@@ -572,7 +605,8 @@ def test_early_stopping_behavior():
     assert accuracy >= 0.9  # Should achieve high accuracy
 
 
-def test_estimator_weights_properties():
+@pytest.mark.parametrize("boosting_type", ["adaboost", "gradient"])
+def test_estimator_weights_properties(boosting_type):
     """Test properties of estimator weights."""
     X, y = make_classification(
         n_samples=100,
@@ -582,7 +616,7 @@ def test_estimator_weights_properties():
         n_clusters_per_class=1,
     )
 
-    clf = LinearBoostClassifier(n_estimators=10)
+    clf = LinearBoostClassifier(n_estimators=10, boosting_type=boosting_type)
     clf.fit(X, y)
 
     # All weights should be non-negative (for SAMME.R)
@@ -590,7 +624,8 @@ def test_estimator_weights_properties():
     assert np.all(np.array(clf.estimator_weights_) >= 0)
 
 
-def test_estimator_errors_properties():
+@pytest.mark.parametrize("boosting_type", ["adaboost", "gradient"])
+def test_estimator_errors_properties(boosting_type):
     """Test properties of estimator errors."""
     X, y = make_classification(
         n_samples=100,
@@ -600,7 +635,7 @@ def test_estimator_errors_properties():
         n_clusters_per_class=1,
     )
 
-    clf = LinearBoostClassifier(n_estimators=10)
+    clf = LinearBoostClassifier(n_estimators=10, boosting_type=boosting_type)
     clf.fit(X, y)
 
     assert (clf.estimator_errors_ != 1).sum() == len(clf.estimators_)
@@ -858,3 +893,41 @@ def test_sample_weight_filtering_2d():
     assert hasattr(clf, "estimators_")
     predictions = clf.predict(X)
     assert len(predictions) == len(X)
+
+
+@pytest.mark.parametrize("kernel_approx", ["rff", "nystrom"])
+@pytest.mark.parametrize("boosting_type", ["adaboost", "gradient"])
+def test_kernel_approx_features_are_non_negative(kernel_approx, boosting_type):
+    """SEFR needs non-negative features, so the approximate feature map is
+    min-max scaled. Unscaled RFF features are signed, which used to flip SEFR's
+    weights and give worse-than-chance predictions on the training data."""
+    X, y = load_breast_cancer(return_X_y=True)
+    for seed in range(3):
+        np.random.seed(seed)  # RBFSampler and Nystroem use the global RNG
+        clf = LinearBoostClassifier(
+            kernel="rbf", kernel_approx=kernel_approx, boosting_type=boosting_type
+        ).fit(X, y)
+        features = clf.kernel_approx_.transform(clf.scaler_.transform(X))
+        assert features.min() >= 0.0
+        assert clf.score(X, y) > 0.85
+
+
+def test_quantile_scaler_does_not_warn_on_small_data():
+    """The default scaler should not warn about n_quantiles on small datasets."""
+    import warnings
+
+    X, y = make_classification(n_samples=60, n_features=4, random_state=0)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        LinearBoostClassifier(n_estimators=5).fit(X, y)
+    messages = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+    assert not [m for m in messages if "n_quantiles" in m or "implicit_zeros" in m]
+
+
+def test_default_fit_is_deterministic_on_large_data():
+    """QuantileTransformer subsamples rows above 10,000 samples; the result
+    should still be the same on every fit."""
+    X, y = make_classification(n_samples=12_000, n_features=5, random_state=0)
+    first = LinearBoostClassifier(n_estimators=10).fit(X, y).decision_function(X)
+    second = LinearBoostClassifier(n_estimators=10).fit(X, y).decision_function(X)
+    assert_array_equal(first, second)

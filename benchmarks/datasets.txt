@@ -1,0 +1,60 @@
+# Binary classification datasets from PMLB (https://epistasislab.github.io/pmlb/).
+#
+# "development": the 41 datasets used to choose the LinearBoost defaults introduced
+# with this benchmark (gradient boosting, quantile-uniform scaling, learning rate 0.1).
+# "held-out": 12 larger datasets that were not looked at when choosing them.
+#
+# name  role
+analcatdata_aids development
+analcatdata_asbestos development
+analcatdata_bankruptcy development
+analcatdata_boxing1 development
+analcatdata_boxing2 development
+analcatdata_creditscore development
+analcatdata_cyyoung8092 development
+analcatdata_cyyoung9302 development
+analcatdata_fraud development
+analcatdata_japansolvent development
+analcatdata_lawsuit development
+appendicitis development
+backache development
+biomed development
+breast_cancer development
+breast_cancer_wisconsin_diagnostic development
+breast_cancer_wisconsin_original development
+bupa development
+congressional_voting_records development
+credit_approval_australia development
+credit_approval_germany development
+glass2 development
+haberman development
+heart_disease_cleveland development
+hepatitis development
+ionosphere development
+irish development
+labor development
+lupus development
+lymphography development
+molecular_biology_promoters development
+postoperative_patient_data development
+prnn_crabs development
+profb development
+saheart development
+sonar development
+spect development
+spectf development
+tic_tac_toe development
+titanic development
+tokyo1 development
+adult held-out
+churn held-out
+clean1 held-out
+clean2 held-out
+coil2000 held-out
+dis held-out
+hypothyroid held-out
+kr_vs_kp held-out
+magic held-out
+mushroom held-out
+phoneme held-out
+spambase held-out

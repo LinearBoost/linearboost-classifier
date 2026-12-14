@@ -24,7 +24,36 @@ This Jupyter notebook shows how to:
 
 - **[`optuna_sefrboost_demo.ipynb`](notebooks/optuna_sefrboost_demo.ipynb)** — Hyperparameter search for **`SEFRBoostClassifier`** with **[Optuna](https://optuna.org/)** on sklearn’s Breast Cancer Wisconsin data: default baseline, then **5-fold stratified CV** optimizing F1 (install `optuna` in addition to `linearboost` and `scikit-learn`).
 
-LinearBoost is a boosting classifier built on the linear classifier SEFR: it trains SEFR classifiers in sequence with AdaBoost-style sample reweighting (SAMME or SAMME.R), optionally on kernel features. Training and prediction are fast, and memory use is low.
+LinearBoost is a boosting classifier built on the linear classifier SEFR: it trains SEFR classifiers in sequence, by gradient boosting on the log-loss (the default) or with AdaBoost-style sample reweighting (SAMME or SAMME.R), optionally on kernel features. Training and prediction are fast, and memory use is low.
+
+---
+
+## 🚀 Unreleased (planned for 0.3.0)
+
+### New defaults
+
+| Parameter | 0.2 default | New default |
+|---|---|---|
+| `boosting_type` | `'adaboost'` | `'gradient'` |
+| `scaler` | `'minmax'` | `'quantile-uniform'` |
+| `learning_rate` | `1.0` | `0.1` |
+
+With the linear kernel, the old default (`boosting_type='adaboost'` with `algorithm='SAMME.R'`) adds up linear SEFR scores, so the whole ensemble is one linear classifier. It was also less accurate than a single SEFR model. In the [benchmark](benchmarks/README.md) on 53 PMLB datasets, the new defaults are 9.3 points more accurate (49 wins, 2 ties, 2 losses). The gain is 13.9 points on the 12 datasets that were not used to choose them. To keep the 0.2 behaviour:
+
+```python
+LinearBoostClassifier(boosting_type="adaboost", scaler="minmax", learning_rate=1.0)
+```
+
+### Fixes
+
+- With `kernel_approx='rff'` or `'nystrom'`, the approximate features are now min-max scaled before SEFR sees them. RFF features are signed, which flipped SEFR's weights. RFF models predicted worse than chance on their own training data on 33 of the 53 benchmark datasets with the 0.2 defaults. With the new defaults, RFF improves from 65.4% to 84.0% accuracy and Nyström from 81.1% to 83.9%.
+- `boosting_type='gradient'` now validates its parameters and sets `n_features_in_` and `feature_names_in_`, as the AdaBoost mode does.
+- The quantile scalers no longer warn on datasets with fewer than 1,000 rows. They now give the same model on every fit for datasets with more than 10,000 rows.
+- The docstring gives the actual default of `algorithm`, which is `'SAMME.R'`, not `'SAMME'`.
+
+### Benchmark
+
+[`benchmarks/`](benchmarks/README.md) compares LinearBoost with SEFR, logistic regression, random forest, HistGradientBoosting, XGBoost and LightGBM at default settings, on the same cross-validation splits.
 
 ---
 
@@ -61,8 +90,8 @@ Version 0.1.9 included security updates. For the latest fixes, use **v0.2.0** or
 
 LinearBoost now supports **gradient boosting** in addition to AdaBoost via the `boosting_type` parameter:
 
-- **`boosting_type='adaboost'`** (default): Classic AdaBoost (SAMME or SAMME.R) that reweights samples by classification error.
-- **`boosting_type='gradient'`**: Fits each base estimator to pseudo-residuals (negative gradient of log-loss). Often better for highly non-linear or XOR-like patterns and smoother decision boundaries.
+- **`boosting_type='adaboost'`** (the default before 0.3.0): Classic AdaBoost (SAMME or SAMME.R) that reweights samples by classification error.
+- **`boosting_type='gradient'`** (the default from 0.3.0): Fits each base estimator to pseudo-residuals (negative gradient of log-loss). Often better for highly non-linear or XOR-like patterns and smoother decision boundaries.
 
 ```python
 # Gradient boosting for complex non-linear patterns
@@ -228,7 +257,7 @@ Suggested starting values for the main parameters:
   A range of 10 to 200 is suggested, with higher values potentially improving performance at the cost of longer training times. When using `early_stopping=True`, you can set a higher value (e.g., 500) and let training stop automatically.
 
 - **`learning_rate`**:
-  Values between 0.01 and 1 typically perform well. Adjust based on the dataset's complexity and noise.
+  Values between 0.01 and 1 typically perform well. Adjust based on the dataset's complexity and noise. The default is 0.1 (1.0 before 0.3.0).
 
 - **`algorithm`** (when `boosting_type='adaboost'`):
   Use either `SAMME` or `SAMME.R` (default). SAMME.R typically converges faster with lower test error.
@@ -238,13 +267,14 @@ Suggested starting values for the main parameters:
   **Note:** As of scikit-learn v1.6, the `algorithm` parameter is deprecated and will be removed in v1.8. LinearBoostClassifier will only implement the 'SAMME' algorithm in newer versions.
 
 - **`boosting_type`** *(new in v0.1.7)*:
-  - `'adaboost'`: Classic AdaBoost (default).
-  - `'gradient'`: Gradient boosting on pseudo-residuals; try for highly non-linear or XOR-like data.
+  - `'gradient'`: Gradient boosting on pseudo-residuals (the default from 0.3.0).
+  - `'adaboost'`: Classic AdaBoost (the default before 0.3.0). With `kernel='linear'` and `algorithm='SAMME.R'`, the ensemble is a single linear classifier.
 
 - **`class_weight`** *(new in v0.1.7)*:
   Use `'balanced'` for imbalanced datasets so class weights are adjusted automatically.
 
 - **`scaler`**:
+  The default is `quantile-uniform` (`minmax` before 0.3.0). Whatever the choice, the scaled features are min-max scaled to [0, 1] afterwards, because SEFR expects non-negative features.
   The following scaling methods are recommended based on dataset characteristics:
   - `minmax`: Best for datasets where features are on different scales but bounded.
   - `robust`: Effective for datasets with outliers.
@@ -263,6 +293,8 @@ Suggested starting values for the main parameters:
   - `None`: Use full kernel matrix (default, exact but \(O(n^2)\) memory).
   - `'rff'`: Random Fourier Features (only with `kernel='rbf'`).
   - `'nystrom'`: Nyström approximation (works with any kernel).
+
+  Before 0.3.0, the approximate features reached SEFR unscaled; RFF features are signed, and `'rff'` models often predicted the wrong class. They are now min-max scaled first.
 
 - **`subsample`** *(new in v0.1.5)*:
   Values in (0, 1] control stochastic boosting. Use `0.8` for variance reduction while maintaining speed.
