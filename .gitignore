@@ -140,3 +140,6 @@ notebooks/catboost_info/learn/events.out.tfevents
 notebooks/catboost_info/learn_error.tsv
 notebooks/catboost_info/time_left.tsv
 .DS_Store
+
+# Benchmark dataset cache (benchmarks/run_benchmark.py)
+benchmarks/data/
