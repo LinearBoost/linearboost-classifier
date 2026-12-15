@@ -28,6 +28,40 @@ LinearBoost is a boosting classifier built on the linear classifier SEFR: it tra
 
 ---
 
+## 🚀 Unreleased
+
+### SEFRBoost splits ignore irrelevant features
+
+Up to 0.3.1, each SEFRBoost split combined every feature into its SEFR direction and cut at SEFR's own bias. Irrelevant features then swamped the split directions: on the PMLB Friedman sets with 100 features, the mean R² of `SEFRBoostRegressor` was below zero. Two new parameters of `SEFRBoostClassifier` and `SEFRBoostRegressor` fix this, and both are on by default:
+
+- `feature_screening=3.0`: at each node, only features whose weighted correlation with the residuals has a t statistic of at least 3 enter the SEFR direction. The strongest feature always enters.
+- `split_point="best"`: each node cuts its SEFR direction where the loss falls most (squared error for the regressor, the Newton gain of the log loss for the classifier) instead of at SEFR's bias.
+
+Models trained with default settings give different predictions. `split_point="sefr", feature_screening=None` restores the 0.3.1 behavior.
+
+Mean scores over 5-fold cross-validation, with inputs scaled by `MinMaxScaler` and default settings otherwise:
+
+| Model and datasets | 0.3.1 | Unreleased | HistGradientBoosting |
+|---|---|---|---|
+| `SEFRBoostRegressor`, 62 PMLB Friedman sets, R² | 0.433 | 0.742 | 0.844 |
+| `SEFRBoostRegressor`, 57 other regression sets (as in 0.3.1), R² | 0.596 | 0.669 | 0.604 |
+| `SEFRBoostClassifier`, 53 benchmark sets, ROC AUC | 0.841 | 0.875 | 0.856 |
+| `SEFRBoostClassifier`, 53 benchmark sets, accuracy | 83.5% | 85.8% | 84.9% |
+
+The new defaults scored higher on 60 of the 62 Friedman sets, 48 of the 57 other regression sets and 41 of the 53 classification sets (by ROC AUC). Fitting takes about 20% longer for the regressor and 5% longer for the classifier.
+
+### Python 3.14
+
+Releases up to 0.3.1 required Python below 3.14, so on Python 3.14 `pip install linearboost` installed the old 0.0.5. That upper limit is gone. The test suite passes on Python 3.14 with scikit-learn 1.9.
+
+### Fixes
+
+- `LinearBoostClassifier.fit` raises a clear `ValueError` when all sample weights are zero.
+- Two tests passed an estimator class to `is_classifier`, which newer scikit-learn versions reject. They now pass an instance.
+- The Optuna notebook scales features with `MinMaxScaler` instead of `StandardScaler`.
+
+---
+
 ## 🚀 New in Version 0.3.1
 
 ### Fixes
