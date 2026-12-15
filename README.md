@@ -1,11 +1,11 @@
 # LinearBoost and SEFRBoost Classifiers
 
-![Latest Release](https://img.shields.io/badge/release-v0.3.0-green)
+![Latest Release](https://img.shields.io/badge/release-v0.3.1-green)
 [![PyPI Version](https://img.shields.io/pypi/v/linearboost)](https://pypi.org/project/linearboost/)
 ![Python Versions](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)
 [![PyPI Downloads](https://static.pepy.tech/badge/linearboost)](https://pepy.tech/projects/linearboost)
 
-**Current release: v0.3.0.** This version changes LinearBoost's defaults to gradient boosting with quantile scaling and a learning rate of 0.1, which changes the predictions of models trained with default settings, and fixes the RFF and Nyström kernel approximations (details below). Version 0.2.0 added **SEFRBoost**—gradient boosting with linear SEFR splits at tree nodes—via `SEFRBoostClassifier` and `SEFRBoostRegressor` (`from linearboost import …` or `linearboost.sefr_boost`). It is pronounced /sɛfr-buːst/. **LinearBoost security issues were fixed** in v0.2.0; upgrade from earlier versions to stay patched.
+**Current release: v0.3.1.** This version fixes `SEFRBoostClassifier` and `SEFRBoostRegressor`, which failed to fit with scikit-learn 1.7 and later. Version 0.3.0 changed LinearBoost's defaults to gradient boosting with quantile scaling and a learning rate of 0.1, which changes the predictions of models trained with default settings, and fixed the RFF and Nyström kernel approximations (details below). Version 0.2.0 added **SEFRBoost**—gradient boosting with linear SEFR splits at tree nodes—via `SEFRBoostClassifier` and `SEFRBoostRegressor` (`from linearboost import …` or `linearboost.sefr_boost`). It is pronounced /sɛfr-buːst/. **LinearBoost security issues were fixed** in v0.2.0; upgrade from earlier versions to stay patched.
 
 ## 🧪 Quickstart demos
 
@@ -25,6 +25,30 @@ This Jupyter notebook shows how to:
 - **[`optuna_sefrboost_demo.ipynb`](notebooks/optuna_sefrboost_demo.ipynb)** — Hyperparameter search for **`SEFRBoostClassifier`** with **[Optuna](https://optuna.org/)** on sklearn’s Breast Cancer Wisconsin data: default baseline, then **5-fold stratified CV** optimizing F1 (install `optuna` in addition to `linearboost` and `scikit-learn`).
 
 LinearBoost is a boosting classifier built on the linear classifier SEFR: it trains SEFR classifiers in sequence, by gradient boosting on the log-loss (the default) or with AdaBoost-style sample reweighting (SAMME or SAMME.R), optionally on kernel features. Training and prediction are fast, and memory use is low.
+
+---
+
+## 🚀 New in Version 0.3.1
+
+### Fixes
+
+- `SEFRBoostClassifier` and `SEFRBoostRegressor` work again with scikit-learn 1.7 and later. Their internal tree class called `check_is_fitted`, which now needs scikit-learn's estimator tags, so `fit` raised an `AttributeError`.
+- The SEFRBoost docstrings recommended `StandardScaler`. They now recommend `MinMaxScaler`.
+
+### Scale SEFRBoost inputs to [0, 1]
+
+SEFR splits assume non-negative features. With standardized inputs, most tree nodes had a zero or negative SEFR denominator, which flips or inflates the split weights. Use `MinMaxScaler` instead:
+
+```python
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import MinMaxScaler
+
+from linearboost import SEFRBoostRegressor
+
+model = make_pipeline(MinMaxScaler(), SEFRBoostRegressor())
+```
+
+On 57 regression datasets (PMLB, diabetes and California housing, 5-fold cross-validation), the mean R² of `SEFRBoostRegressor` was 0.596 with `MinMaxScaler` and 0.469 with `StandardScaler`. For `SEFRBoostClassifier` on the 53 benchmark datasets, mean accuracy was 83.5% and 82.2%.
 
 ---
 
