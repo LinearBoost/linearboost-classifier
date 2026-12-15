@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 from .linear_boost import LinearBoostClassifier
 from .sefr import SEFR
