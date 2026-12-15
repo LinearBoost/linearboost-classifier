@@ -242,7 +242,8 @@ class _SEFRTree:
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Vectorized prediction: mask all samples through each node (batched matmul per node)."""
-        check_is_fitted(self, "root_")
+        # No check_is_fitted here: a tree only exists after ``fit`` built its root, and
+        # scikit-learn >= 1.7 rejects check_is_fitted on objects without estimator tags.
         n = X.shape[0]
         out = np.zeros(n, dtype=np.float64)
         stack: list[tuple[_SEFRTreeNode, np.ndarray]] = [
@@ -319,8 +320,12 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
 
     Notes
     -----
-    Binary classification only. Use ``sklearn.preprocessing.StandardScaler`` in a
-    ``Pipeline`` if features need scaling.
+    Binary classification only.
+
+    The SEFR split rule assumes non-negative features. With signed features, for
+    example after ``StandardScaler``, the denominator of a SEFR weight can be zero
+    or negative, which flips or inflates the weight. Scale features to [0, 1] with
+    ``sklearn.preprocessing.MinMaxScaler`` in a ``Pipeline``.
 
     Standalone :class:`~.sefr.SEFR` applies a heuristic scale to scores inside
     ``predict_proba``; this booster uses raw log-odds from ``decision_function``
@@ -523,6 +528,10 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
     Notes
     -----
     Single-output regression only (``y`` one-dimensional after squeezing).
+
+    As with :class:`SEFRBoostClassifier`, use non-negative features: scale them
+    to [0, 1] with ``sklearn.preprocessing.MinMaxScaler`` in a ``Pipeline``
+    rather than standardizing them.
     """
 
     _parameter_constraints: dict = {
