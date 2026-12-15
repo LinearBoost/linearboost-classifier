@@ -774,6 +774,11 @@ class LinearBoostClassifier(_DenseAdaBoostClassifier):
                 if sample_weight.ndim > 1
                 else sample_weight != 0
             )
+            if not nonzero_mask.any():
+                raise ValueError(
+                    "Sample weights must not all be zero: at least one sample "
+                    "needs a positive weight."
+                )
             X_transformed = X_transformed[nonzero_mask]
             y = y[nonzero_mask]
             sample_weight = sample_weight[nonzero_mask]
