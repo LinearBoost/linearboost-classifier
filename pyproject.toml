@@ -41,6 +41,16 @@ dev = [
     "filelock>=4.3.0",  # security floor (Dependabot alerts)
 ]
 
+[tool.uv]
+# Python 3.14 needs releases that ship cp314 wheels. Older Pythons keep their locked
+# versions, so CI tests both older and current releases of these packages.
+constraint-dependencies = [
+    "numpy>=2.3.2; python_full_version >= '3.14'",
+    "scipy>=1.16.1; python_full_version >= '3.14'",
+    "scikit-learn>=1.7.2; python_full_version >= '3.14'",
+    "pyyaml>=6.0.3; python_full_version >= '3.14'",
+]
+
 [project.urls]
 Homepage = "https://github.com/LinearBoost/linearboost-classifier"
 Documentation = "https://linearboost.readthedocs.io"

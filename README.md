@@ -52,7 +52,7 @@ The new defaults scored higher on 60 of the 62 Friedman sets, 48 of the 57 other
 
 ### Python 3.14
 
-Releases up to 0.3.1 required Python below 3.14, so on Python 3.14 `pip install linearboost` installed the old 0.0.5. That upper limit is gone. The test suite passes on Python 3.14 with scikit-learn 1.9.
+Releases up to 0.3.1 required Python below 3.14, so on Python 3.14 `pip install linearboost` installed the old 0.0.5. That upper limit is gone. CI now also runs the tests on Python 3.14, with current releases of NumPy, SciPy and scikit-learn; Python 3.11 to 3.13 keep the older versions pinned in `uv.lock`.
 
 ### Fixes
 
