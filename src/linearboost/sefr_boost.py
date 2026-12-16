@@ -98,6 +98,63 @@ def _affine_hyperplane_scores(
     return np.nan_to_num(s, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def _screened_features(
+    X: np.ndarray, residuals: np.ndarray, sample_weight: np.ndarray, min_t: float
+) -> np.ndarray:
+    """Columns whose weighted correlation with the residuals has a t statistic >= min_t.
+
+    The column with the largest t statistic is always kept, so the SEFR direction
+    is never empty. Constant columns get t = 0.
+    """
+    w = sample_weight
+    sw = float(w.sum())
+    Xc = X - (w @ X) / sw
+    rc = residuals - float(w @ residuals) / sw
+    vx = w @ (Xc * Xc)
+    vr = float(w @ (rc * rc))
+    corr = ((w * rc) @ Xc) / np.sqrt(np.maximum(vx * vr, 1e-300))
+    corr = np.clip(corr, -0.999999, 0.999999)
+    n_eff = sw**2 / max(float(w @ w), 1e-300)
+    t = np.abs(corr) * np.sqrt(max(n_eff - 2.0, 1.0)) / np.sqrt(1.0 - corr**2)
+    t[vx <= 1e-12] = 0.0
+    keep = np.flatnonzero(t >= min_t)
+    return keep if keep.size else np.array([int(np.argmax(t))])
+
+
+def _best_threshold(
+    scores: np.ndarray,
+    residuals: np.ndarray,
+    sample_weight: np.ndarray,
+    hessian: np.ndarray,
+    min_samples_leaf: int,
+) -> Optional[float]:
+    """Cut point on ``scores`` with the largest Newton gain, or None if no valid cut.
+
+    The gain is ``G_L**2 / H_L + G_R**2 / H_R - G**2 / H`` with ``G`` and ``H`` the sums
+    of ``sample_weight * residuals`` and ``sample_weight * hessian`` (a hessian of 1
+    gives the squared-error reduction). Each side keeps ``min_samples_leaf`` rows.
+    The cut is the midpoint between neighbouring distinct scores.
+    """
+    order = np.argsort(scores, kind="stable")
+    s = scores[order]
+    cum_h = np.cumsum(sample_weight[order] * hessian[order])
+    cum_g = np.cumsum(sample_weight[order] * residuals[order])
+    k = np.arange(min_samples_leaf - 1, s.shape[0] - min_samples_leaf)
+    if k.size:
+        k = k[s[k] < s[k + 1]]
+    if k.size == 0:
+        return None
+    H, G = cum_h[-1], cum_g[-1]
+    h_left, g_left = cum_h[k], cum_g[k]
+    gain = (
+        g_left**2 / np.maximum(h_left, 1e-300)
+        + (G - g_left) ** 2 / np.maximum(H - h_left, 1e-300)
+        - G**2 / max(H, 1e-300)
+    )
+    i = int(np.argmax(gain))
+    return float((s[k[i]] + s[k[i] + 1]) / 2.0)
+
+
 @dataclass
 class _SEFRTreeNode:
     is_leaf: bool
@@ -127,6 +184,8 @@ class _SEFRTree:
         min_samples_split: int,
         *,
         regression: bool,
+        split_point: str = "best",
+        feature_screening: Optional[float] = 3.0,
     ) -> _SEFRTreeNode:
         n = idx.shape[0]
         r_n = residuals[idx]
@@ -157,15 +216,36 @@ class _SEFRTree:
         rw = rw / s
 
         X_n = X[idx]
+        keep = None
+        if feature_screening is not None:
+            keep = _screened_features(X_n, r_n, w_n, feature_screening)
+            if keep.size == X_n.shape[1]:
+                keep = None
         sefr = SEFR(kernel="linear")
         try:
-            sefr.fit(X_n, y_bin, sample_weight=rw)
+            sefr.fit(X_n if keep is None else X_n[:, keep], y_bin, sample_weight=rw)
         except ValueError:
             return leaf()
 
-        coef = np.asarray(sefr.coef_, dtype=np.float64).ravel().copy()
+        coef = np.zeros(X_n.shape[1], dtype=np.float64)
+        if keep is None:
+            coef[:] = np.asarray(sefr.coef_, dtype=np.float64).ravel()
+        else:
+            coef[keep] = np.asarray(sefr.coef_, dtype=np.float64).ravel()
         intercept = float(np.asarray(sefr.intercept_).ravel()[0])
         coef, intercept = _sanitize_sefr_hyperplane(coef, intercept)
+        if split_point == "best":
+            hessian = np.ones(n) if regression else p_n * (1.0 - p_n)
+            cut = _best_threshold(
+                _affine_hyperplane_scores(X_n, coef, 0.0),
+                r_n,
+                w_n,
+                hessian,
+                min_samples_leaf,
+            )
+            if cut is None:
+                return leaf()
+            intercept = -cut
         scores = _affine_hyperplane_scores(X_n, coef, intercept)
         left_mask = scores <= 0.0
         right_mask = ~left_mask
@@ -196,6 +276,8 @@ class _SEFRTree:
             min_samples_leaf,
             min_samples_split,
             regression=regression,
+            split_point=split_point,
+            feature_screening=feature_screening,
         )
         node.right = _SEFRTree._grow(
             X,
@@ -208,6 +290,8 @@ class _SEFRTree:
             min_samples_leaf,
             min_samples_split,
             regression=regression,
+            split_point=split_point,
+            feature_screening=feature_screening,
         )
         return node
 
@@ -223,6 +307,8 @@ class _SEFRTree:
         min_samples_split: int,
         *,
         regression: bool = False,
+        split_point: str = "best",
+        feature_screening: Optional[float] = 3.0,
     ) -> "_SEFRTree":
         n_samples = X.shape[0]
         idx = np.arange(n_samples, dtype=np.intp)
@@ -237,6 +323,8 @@ class _SEFRTree:
             min_samples_leaf=min_samples_leaf,
             min_samples_split=min_samples_split,
             regression=regression,
+            split_point=split_point,
+            feature_screening=feature_screening,
         )
         return cls(root)
 
@@ -308,6 +396,18 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
     subsample : float, default=1.0
         Fraction of rows used to fit each tree (stochastic boosting).
 
+    split_point : {"best", "sefr"}, default="best"
+        Where a node cuts along its SEFR direction. ``"best"`` takes the cut with
+        the largest loss reduction (the Newton gain for log loss). ``"sefr"`` uses
+        SEFR's own bias, as in versions up to 0.3.1.
+
+    feature_screening : float or None, default=3.0
+        At each node, only features whose weighted correlation with the
+        residuals has a t statistic of at least this value enter the SEFR
+        direction; the strongest feature always does. This keeps irrelevant
+        features out of the split directions. ``None`` uses every feature, as in
+        versions up to 0.3.1.
+
     class_weight : dict, 'balanced', or None, default=None
         Multipliers per class (sklearn-style), combined with ``sample_weight``.
 
@@ -339,6 +439,8 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
         "min_samples_leaf": [Interval(Integral, 1, None, closed="left")],
         "min_samples_split": [Interval(Integral, 2, None, closed="left")],
         "subsample": [Interval(Real, 0.0, 1.0, closed="right")],
+        "split_point": [StrOptions({"best", "sefr"})],
+        "feature_screening": [Interval(Real, 0.0, None, closed="left"), None],
         "class_weight": [StrOptions({"balanced"}), dict, None],
         "scale_pos_weight": [Interval(Real, 0.0, None, closed="neither"), None],
         "random_state": ["random_state"],
@@ -353,6 +455,8 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
         min_samples_leaf: int = 10,
         min_samples_split: int = 2,
         subsample: float = 1.0,
+        split_point: str = "best",
+        feature_screening: Optional[float] = 3.0,
         class_weight=None,
         scale_pos_weight=None,
         random_state=None,
@@ -363,6 +467,8 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
         self.min_samples_leaf = min_samples_leaf
         self.min_samples_split = min_samples_split
         self.subsample = subsample
+        self.split_point = split_point
+        self.feature_screening = feature_screening
         self.class_weight = class_weight
         self.scale_pos_weight = scale_pos_weight
         self.random_state = random_state
@@ -470,6 +576,8 @@ class SEFRBoostClassifier(ClassifierMixin, BaseEstimator):
                 min_samples_leaf=self.min_samples_leaf,
                 min_samples_split=self.min_samples_split,
                 regression=False,
+                split_point=self.split_point,
+                feature_screening=self.feature_screening,
             )
             self.trees_.append(tree)
             F = F + self.learning_rate * tree.predict(X)
@@ -523,7 +631,8 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
     weighted mean of ``y``.
 
     Parameters are the same as :class:`SEFRBoostClassifier` except
-    ``class_weight`` and ``scale_pos_weight`` are not used.
+    ``class_weight`` and ``scale_pos_weight`` are not used. With
+    ``split_point="best"`` the cut maximizes the squared-error reduction.
 
     Notes
     -----
@@ -541,6 +650,8 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
         "min_samples_leaf": [Interval(Integral, 1, None, closed="left")],
         "min_samples_split": [Interval(Integral, 2, None, closed="left")],
         "subsample": [Interval(Real, 0.0, 1.0, closed="right")],
+        "split_point": [StrOptions({"best", "sefr"})],
+        "feature_screening": [Interval(Real, 0.0, None, closed="left"), None],
         "random_state": ["random_state"],
     }
 
@@ -553,6 +664,8 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
         min_samples_leaf: int = 10,
         min_samples_split: int = 2,
         subsample: float = 1.0,
+        split_point: str = "best",
+        feature_screening: Optional[float] = 3.0,
         random_state=None,
     ):
         self.n_estimators = n_estimators
@@ -561,6 +674,8 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
         self.min_samples_leaf = min_samples_leaf
         self.min_samples_split = min_samples_split
         self.subsample = subsample
+        self.split_point = split_point
+        self.feature_screening = feature_screening
         self.random_state = random_state
 
     if SKLEARN_V1_6_OR_LATER:
@@ -656,6 +771,8 @@ class SEFRBoostRegressor(RegressorMixin, BaseEstimator):
                 min_samples_leaf=self.min_samples_leaf,
                 min_samples_split=self.min_samples_split,
                 regression=True,
+                split_point=self.split_point,
+                feature_screening=self.feature_screening,
             )
             self.trees_.append(tree)
             F = F + self.learning_rate * tree.predict(X)

@@ -24,8 +24,9 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11"
 dependencies = [
     "packaging>=20.0",
     "scikit-learn>=1.2.2",
@@ -38,6 +39,16 @@ dev = [
     "pytest>=7.0.0",
     "ruff>=0.9.2",
     "filelock>=4.3.0",  # security floor (Dependabot alerts)
+]
+
+[tool.uv]
+# Python 3.14 needs releases that ship cp314 wheels. Older Pythons keep their locked
+# versions, so CI tests both older and current releases of these packages.
+constraint-dependencies = [
+    "numpy>=2.3.2; python_full_version >= '3.14'",
+    "scipy>=1.16.1; python_full_version >= '3.14'",
+    "scikit-learn>=1.7.2; python_full_version >= '3.14'",
+    "pyyaml>=6.0.3; python_full_version >= '3.14'",
 ]
 
 [project.urls]

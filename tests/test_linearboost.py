@@ -19,7 +19,7 @@ def test_linear_boost_estimator():
         LinearBoostClassifier(),
         expected_failed_checks=get_expected_failed_tests(LinearBoostClassifier()),
     )
-    assert is_classifier(LinearBoostClassifier)
+    assert is_classifier(LinearBoostClassifier())
 
 
 def test_init_default_parameters():
